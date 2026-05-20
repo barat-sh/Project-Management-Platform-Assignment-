@@ -1,0 +1,238 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model User {
+  id           String   @id @default(uuid())
+  email        String   @unique
+  displayName  String
+  passwordHash String
+  avatarUrl    String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  ownedProjects    Project[]       @relation("ProjectOwner")
+  assignedIssues   Issue[]         @relation("IssueAssignee")
+  reportedIssues   Issue[]         @relation("IssueReporter")
+  comments         Comment[]
+  activityLogs     ActivityLog[]
+  notifications    Notification[]
+  watchedIssues    IssueWatcher[]
+
+  @@map("users")
+}
+
+model Project {
+  id          String   @id @default(uuid())
+  key         String   @unique
+  name        String
+  description String?
+  ownerId     String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  owner           User              @relation("ProjectOwner", fields: [ownerId], references: [id])
+  issues          Issue[]
+  sprints         Sprint[]
+  workflowStatuses WorkflowStatus[]
+  workflowTransitions WorkflowTransition[]
+  activityLogs    ActivityLog[]
+  customFieldDefs CustomFieldDef[]
+
+  @@map("projects")
+}
+
+model WorkflowStatus {
+  id        String  @id @default(uuid())
+  projectId String
+  name      String
+  color     String  @default("#6B7280")
+  order     Int
+  isInitial Boolean @default(false)
+  isFinal   Boolean @default(false)
+
+  project             Project              @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  issues              Issue[]
+  transitionsFrom     WorkflowTransition[] @relation("TransitionFrom")
+  transitionsTo       WorkflowTransition[] @relation("TransitionTo")
+
+  @@unique([projectId, name])
+  @@map("workflow_statuses")
+}
+
+model WorkflowTransition {
+  id           String  @id @default(uuid())
+  projectId    String
+  fromStatusId String
+  toStatusId   String
+  autoActions  Json?
+
+  project    Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  fromStatus WorkflowStatus @relation("TransitionFrom", fields: [fromStatusId], references: [id], onDelete: Cascade)
+  toStatus   WorkflowStatus @relation("TransitionTo", fields: [toStatusId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, fromStatusId, toStatusId])
+  @@map("workflow_transitions")
+}
+
+enum IssueType {
+  EPIC
+  STORY
+  TASK
+  BUG
+  SUBTASK
+}
+
+enum Priority {
+  LOWEST
+  LOW
+  MEDIUM
+  HIGH
+  HIGHEST
+}
+
+model Issue {
+  id           String    @id @default(uuid())
+  issueKey     String    @unique
+  projectId    String
+  type         IssueType @default(TASK)
+  title        String
+  description  String?
+  statusId     String
+  priority     Priority  @default(MEDIUM)
+  assigneeId   String?
+  reporterId   String
+  sprintId     String?
+  parentId     String?
+  storyPoints  Int?
+  labels       String[]  @default([])
+  customFields Json?
+  version      Int       @default(1)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  project    Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  status     WorkflowStatus @relation(fields: [statusId], references: [id])
+  assignee   User?          @relation("IssueAssignee", fields: [assigneeId], references: [id])
+  reporter   User           @relation("IssueReporter", fields: [reporterId], references: [id])
+  sprint     Sprint?        @relation(fields: [sprintId], references: [id])
+  parent     Issue?         @relation("IssueParent", fields: [parentId], references: [id])
+  children   Issue[]        @relation("IssueParent")
+  comments   Comment[]
+  activityLogs ActivityLog[]
+  watchers   IssueWatcher[]
+
+  @@index([projectId, statusId])
+  @@index([projectId, sprintId])
+  @@index([assigneeId])
+  @@index([projectId, createdAt(sort: Desc)])
+  @@map("issues")
+}
+
+enum SprintStatus {
+  PLANNING
+  ACTIVE
+  COMPLETED
+}
+
+model Sprint {
+  id        String       @id @default(uuid())
+  projectId String
+  name      String
+  goal      String?
+  status    SprintStatus @default(PLANNING)
+  startDate DateTime?
+  endDate   DateTime?
+  velocity  Int?
+  createdAt DateTime     @default(now())
+  updatedAt DateTime     @updatedAt
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  issues  Issue[]
+
+  @@map("sprints")
+}
+
+model Comment {
+  id        String   @id @default(uuid())
+  issueId   String
+  authorId  String
+  body      String
+  parentId  String?
+  mentions  String[] @default([])
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  issue    Issue     @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  author   User      @relation(fields: [authorId], references: [id])
+  parent   Comment?  @relation("CommentThread", fields: [parentId], references: [id])
+  replies  Comment[] @relation("CommentThread")
+
+  @@index([issueId])
+  @@map("comments")
+}
+
+model ActivityLog {
+  id           String   @id @default(uuid())
+  issueId      String?
+  projectId    String
+  userId       String
+  action       String
+  fieldChanged String?
+  oldValue     String?
+  newValue     String?
+  metadata     Json?
+  createdAt    DateTime @default(now())
+
+  issue   Issue?  @relation(fields: [issueId], references: [id], onDelete: SetNull)
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id])
+
+  @@index([issueId])
+  @@index([projectId, createdAt(sort: Desc)])
+  @@map("activity_logs")
+}
+
+model Notification {
+  id        String   @id @default(uuid())
+  userId    String
+  type      String
+  message   String
+  issueId   String?
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, read, createdAt(sort: Desc)])
+  @@map("notifications")
+}
+
+model IssueWatcher {
+  issueId String
+  userId  String
+
+  issue Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  user  User  @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([issueId, userId])
+  @@map("issue_watchers")
+}
+
+model CustomFieldDef {
+  id        String  @id @default(uuid())
+  projectId String
+  name      String
+  fieldType String
+  options   Json?
+  required  Boolean @default(false)
+
+  project Project @relation(fields: [projectId], references: [id], onDelete: Cascade)
+
+  @@unique([projectId, name])
+  @@map("custom_field_defs")
+}
