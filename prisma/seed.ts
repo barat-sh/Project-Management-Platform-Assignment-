@@ -1,10 +1,14 @@
-import { PrismaClient, IssueType, Priority, SprintStatus } from '@prisma/client';
+import { PrismaClient, IssueType, Priority, SprintStatus, Prisma } from '@prisma/client';
 import { PrismaPg } from '@prisma/adapter-pg';
 import { Pool } from 'pg';
 import bcrypt from 'bcryptjs';
 import 'dotenv/config';
 
-const pool = new Pool({ connectionString: process.env.DATABASE_URL });
+const url = process.env.DATABASE_URL || '';
+const pool = new Pool({
+  connectionString: url,
+  ssl: url.includes('sslmode=require') ? { rejectUnauthorized: false } : undefined,
+});
 const adapter = new PrismaPg(pool);
 const prisma = new PrismaClient({ adapter } as any);
 
@@ -71,10 +75,10 @@ async function main() {
 
   // Transition rules: To Do -> In Progress -> In Review -> Done
   const transitions = [
-    { fromStatusId: todo.id, toStatusId: inProgress.id, autoActions: null },
+    { fromStatusId: todo.id, toStatusId: inProgress.id, autoActions: Prisma.JsonNull },
     { fromStatusId: inProgress.id, toStatusId: inReview.id, autoActions: { assignReviewer: true } },
-    { fromStatusId: inReview.id, toStatusId: done.id, autoActions: null },
-    { fromStatusId: inReview.id, toStatusId: inProgress.id, autoActions: null },
+    { fromStatusId: inReview.id, toStatusId: done.id, autoActions: Prisma.JsonNull },
+    { fromStatusId: inReview.id, toStatusId: inProgress.id, autoActions: Prisma.JsonNull },
   ];
 
   for (const t of transitions) {

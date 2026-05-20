@@ -1,38 +1,45 @@
 import { Router, Response, NextFunction } from 'express';
+import { Pool } from 'pg';
+import { config } from '../config';
 import { AuthRequest, authenticate } from '../middleware/auth';
-import { prisma } from '../lib/prisma';
 
 const router = Router();
+
+const pool = new Pool({
+  connectionString: config.databaseUrl,
+  ssl: config.databaseUrl.includes('sslmode=require') ? { rejectUnauthorized: false } : undefined,
+});
 
 /**
  * @swagger
  * /api/search:
  *   get:
  *     tags: [Search]
- *     summary: Full-text search across issues with structured filters
+ *     summary: Full-text search across issues with structured filters and cursor pagination
  *     security:
  *       - bearerAuth: []
  *     parameters:
  *       - in: query
  *         name: q
  *         schema: { type: string }
- *         description: Full-text search query
+ *         description: Full-text search term
  *       - in: query
  *         name: projectId
  *         schema: { type: string }
  *       - in: query
  *         name: status
  *         schema: { type: string }
+ *         description: Status name (e.g. "In Progress")
  *       - in: query
  *         name: assignee
  *         schema: { type: string }
- *         description: assigneeId or displayName
+ *         description: Assignee displayName (partial match)
  *       - in: query
  *         name: priority
  *         schema: { type: string, enum: [LOWEST, LOW, MEDIUM, HIGH, HIGHEST] }
  *       - in: query
  *         name: type
- *         schema: { type: string }
+ *         schema: { type: string, enum: [EPIC, STORY, TASK, BUG, SUBTASK] }
  *       - in: query
  *         name: label
  *         schema: { type: string }
@@ -41,70 +48,73 @@ const router = Router();
  *         schema: { type: string }
  *       - in: query
  *         name: limit
- *         schema: { type: integer, default: 20 }
+ *         schema: { type: integer, default: 20, maximum: 100 }
  */
 router.get('/', authenticate, async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const { q, projectId, status, assignee, priority, type, label, cursor, limit: limitStr } = req.query;
     const limit = Math.min(parseInt(limitStr as string) || 20, 100);
 
-    // Build cursor condition
-    let cursorWhere = '';
-    const cursorParams: unknown[] = [];
+    const params: unknown[] = [];
+    const clauses: string[] = ['1=1'];
+
     if (cursor) {
       const decoded = Buffer.from(cursor as string, 'base64').toString('utf8');
       const [createdAt, id] = decoded.split('__');
-      cursorWhere = `AND (i.created_at < $${cursorParams.length + 1} OR (i.created_at = $${cursorParams.length + 2} AND i.id < $${cursorParams.length + 3}))`;
-      cursorParams.push(new Date(createdAt), new Date(createdAt), id);
+      params.push(new Date(createdAt), id);
+      clauses.push(`(i."createdAt" < $${params.length - 1} OR (i."createdAt" = $${params.length - 1} AND i.id < $${params.length}))`);
     }
 
-    // Build search vector condition
-    let searchWhere = '';
-    const searchParams: unknown[] = [...cursorParams];
     if (q) {
-      searchParams.push(q);
-      searchWhere = `AND to_tsvector('english', i.title || ' ' || COALESCE(i.description, '')) @@ plainto_tsquery('english', $${searchParams.length})`;
+      params.push(q as string);
+      clauses.push(`to_tsvector('english', i.title || ' ' || COALESCE(i.description, '')) @@ plainto_tsquery('english', $${params.length})`);
     }
 
-    // Structured filters
-    const filterClauses: string[] = [];
-    if (projectId) { searchParams.push(projectId); filterClauses.push(`i.project_id = $${searchParams.length}`); }
-    if (status) { searchParams.push(status); filterClauses.push(`ws.name = $${searchParams.length}`); }
-    if (priority) { searchParams.push(priority); filterClauses.push(`i.priority = $${searchParams.length}`); }
-    if (type) { searchParams.push(type); filterClauses.push(`i.type = $${searchParams.length}`); }
-    if (label) { searchParams.push(label); filterClauses.push(`$${searchParams.length} = ANY(i.labels)`); }
-    if (assignee) {
-      searchParams.push(`%${assignee}%`);
-      filterClauses.push(`(u.display_name ILIKE $${searchParams.length} OR i.assignee_id = $${searchParams.length - 1})`);
-      searchParams[searchParams.length - 2] = assignee;
-    }
+    if (projectId) { params.push(projectId as string); clauses.push(`i."projectId" = $${params.length}`); }
+    if (status)    { params.push(status as string);    clauses.push(`ws.name = $${params.length}`); }
+    if (priority)  { params.push(priority as string);  clauses.push(`i.priority::text = $${params.length}`); }
+    if (type)      { params.push(type as string);      clauses.push(`i.type::text = $${params.length}`); }
+    if (label)     { params.push(label as string);     clauses.push(`$${params.length} = ANY(i.labels)`); }
+    if (assignee)  { params.push(`%${assignee as string}%`); clauses.push(`u."displayName" ILIKE $${params.length}`); }
 
-    const filterWhere = filterClauses.length > 0 ? 'AND ' + filterClauses.join(' AND ') : '';
+    params.push(limit + 1);
 
-    searchParams.push(limit + 1);
-    const rows = await prisma.$queryRawUnsafe<any[]>(`
+    const sql = `
       SELECT
-        i.id, i.issue_key, i.project_id, i.type, i.title, i.description,
-        i.priority, i.story_points, i.labels, i.created_at, i.updated_at,
-        i.assignee_id, i.reporter_id, i.sprint_id, i.status_id,
-        ws.name as status_name, ws.color as status_color,
-        u.display_name as assignee_name
+        i.id,
+        i."issueKey",
+        i."projectId",
+        i.type,
+        i.title,
+        i.description,
+        i.priority,
+        i."storyPoints",
+        i.labels,
+        i."createdAt",
+        i."updatedAt",
+        i."assigneeId",
+        i."reporterId",
+        i."sprintId",
+        i."statusId",
+        ws.name  AS "statusName",
+        ws.color AS "statusColor",
+        u."displayName" AS "assigneeName"
       FROM issues i
-      JOIN workflow_statuses ws ON ws.id = i.status_id
-      LEFT JOIN users u ON u.id = i.assignee_id
-      WHERE 1=1
-        ${cursorWhere}
-        ${searchWhere}
-        ${filterWhere}
-      ORDER BY i.created_at DESC, i.id DESC
-      LIMIT $${searchParams.length}
-    `, ...searchParams);
+      JOIN workflow_statuses ws ON ws.id = i."statusId"
+      LEFT JOIN users u ON u.id = i."assigneeId"
+      WHERE ${clauses.join(' AND ')}
+      ORDER BY i."createdAt" DESC, i.id DESC
+      LIMIT $${params.length}
+    `;
+
+    const result = await pool.query(sql, params);
+    const rows = result.rows;
 
     const hasMore = rows.length > limit;
     const items = hasMore ? rows.slice(0, limit) : rows;
     const last = items[items.length - 1];
     const nextCursor = hasMore && last
-      ? Buffer.from(`${new Date(last.created_at).toISOString()}__${last.id}`).toString('base64')
+      ? Buffer.from(`${new Date(last.createdAt).toISOString()}__${last.id}`).toString('base64')
       : null;
 
     res.json({ items, nextCursor, hasMore });

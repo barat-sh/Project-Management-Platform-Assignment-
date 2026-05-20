@@ -21,34 +21,48 @@ import searchRoutes from './routes/search';
 const app = express();
 const server = http.createServer(app);
 
-// Middlewares
 app.use(helmet({ contentSecurityPolicy: false }));
 app.use(cors());
 app.use(morgan('dev'));
 app.use(express.json());
 
-// Swagger UI
 app.use('/api-docs', swaggerUi.serve, swaggerUi.setup(swaggerSpec, {
   customCss: '.swagger-ui .topbar { display: none }',
   customSiteTitle: 'PM Platform API Docs',
 }));
 
-// Routes
+// Auth
 app.use('/api/auth', authRoutes);
-app.use('/api', projectRoutes);
+
+// Projects: POST /, GET /:id, GET /:id/board, GET /:id/workflow, GET /:id/activity, GET /:id/presence
+// Also project-scoped sub-resources: /:id/issues, /:id/sprints, /:id/workflow/*
+app.use('/api/projects', projectRoutes);
+// Issue routes scoped to project: POST|GET /api/projects/:projectId/issues
+app.use('/api/projects', issueRoutes);
+// Sprint routes scoped to project: GET|POST /api/projects/:projectId/sprints
+app.use('/api/projects', sprintRoutes);
+
+// Individual resource routes
+// Issues: GET|PATCH|DELETE /:id, POST /:id/transitions, POST|DELETE /:id/watch, GET /:id/comments, POST /:id/comments
 app.use('/api/issues', issueRoutes);
-app.use('/api', issueRoutes);     // for /api/projects/:projectId/issues
-app.use('/api', sprintRoutes);    // for /api/projects/:projectId/sprints + /api/sprints/:id
-app.use('/api', commentRoutes);   // for /api/issues/:issueId/comments + /api/comments/:id + /api/users/:id/notifications
+app.use('/api/issues', commentRoutes);
+
+// Sprints: GET|PATCH /:id, POST /:id/start, POST /:id/complete, POST /:id/issues
+app.use('/api/sprints', sprintRoutes);
+
+// Comments: PATCH|DELETE /:id
+app.use('/api/comments', commentRoutes);
+
+// Users: GET /:userId/notifications, PATCH /:userId/notifications/:nid
+app.use('/api/users', commentRoutes);
+
+// Search
 app.use('/api/search', searchRoutes);
 
-// Health check
 app.get('/health', (_req, res) => res.json({ status: 'ok', timestamp: new Date().toISOString() }));
 
-// Global error handler
 app.use(errorHandler);
 
-// WebSocket
 initWebSocket(server);
 
 server.listen(config.port, () => {

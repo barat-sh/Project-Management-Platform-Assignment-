@@ -46,7 +46,7 @@ const updateIssueSchema = z.object({
  *     security:
  *       - bearerAuth: []
  */
-router.post('/projects/:projectId/issues', authenticate, validate(createIssueSchema), async (req: AuthRequest, res: Response, next: NextFunction) => {
+router.post('/:projectId/issues', authenticate, validate(createIssueSchema), async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const projectId = req.params.projectId as string;
 
@@ -121,7 +121,7 @@ router.post('/projects/:projectId/issues', authenticate, validate(createIssueSch
  *     security:
  *       - bearerAuth: []
  */
-router.get('/projects/:projectId/issues', authenticate, async (req: AuthRequest, res: Response, next: NextFunction) => {
+router.get('/:projectId/issues', authenticate, async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const { status, assigneeId, priority, sprintId, type, cursor, limit: limitStr } = req.query;
     const limit = Math.min(parseInt(limitStr as string) || 20, 100);

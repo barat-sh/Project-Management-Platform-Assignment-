@@ -33,7 +33,7 @@ const updateSprintSchema = z.object({
  *     security:
  *       - bearerAuth: []
  */
-router.get('/projects/:projectId/sprints', authenticate, async (req: AuthRequest, res: Response, next: NextFunction) => {
+router.get('/:projectId/sprints', authenticate, async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const sprints = await prisma.sprint.findMany({
       where: { projectId: req.params.projectId as string },
@@ -55,7 +55,7 @@ router.get('/projects/:projectId/sprints', authenticate, async (req: AuthRequest
  *     security:
  *       - bearerAuth: []
  */
-router.post('/projects/:projectId/sprints', authenticate, validate(createSprintSchema), async (req: AuthRequest, res: Response, next: NextFunction) => {
+router.post('/:projectId/sprints', authenticate, validate(createSprintSchema), async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const sprint = await prisma.sprint.create({
       data: {

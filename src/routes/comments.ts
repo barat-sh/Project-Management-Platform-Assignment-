@@ -36,7 +36,7 @@ function extractMentions(body: string): string[] {
  *     security:
  *       - bearerAuth: []
  */
-router.get('/issues/:issueId/comments', authenticate, async (req: AuthRequest, res: Response, next: NextFunction) => {
+router.get('/:issueId/comments', authenticate, async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const limit = Math.min(parseInt(req.query.limit as string) || 20, 100);
     const cursor = req.query.cursor as string | undefined;
@@ -82,7 +82,7 @@ router.get('/issues/:issueId/comments', authenticate, async (req: AuthRequest, r
  *     security:
  *       - bearerAuth: []
  */
-router.post('/issues/:issueId/comments', authenticate, validate(createCommentSchema), async (req: AuthRequest, res: Response, next: NextFunction) => {
+router.post('/:issueId/comments', authenticate, validate(createCommentSchema), async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const issue = await prisma.issue.findUnique({ where: { id: req.params.issueId as string } });
     if (!issue) throw new AppError(404, 'Issue not found');
@@ -141,7 +141,7 @@ router.post('/issues/:issueId/comments', authenticate, validate(createCommentSch
  *     security:
  *       - bearerAuth: []
  */
-router.patch('/comments/:id', authenticate, validate(updateCommentSchema), async (req: AuthRequest, res: Response, next: NextFunction) => {
+router.patch('/:id', authenticate, validate(updateCommentSchema), async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const comment = await prisma.comment.findUnique({ where: { id: req.params.id as string } });
     if (!comment) throw new AppError(404, 'Comment not found');
@@ -167,7 +167,7 @@ router.patch('/comments/:id', authenticate, validate(updateCommentSchema), async
  *     security:
  *       - bearerAuth: []
  */
-router.delete('/comments/:id', authenticate, async (req: AuthRequest, res: Response, next: NextFunction) => {
+router.delete('/:id', authenticate, async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     const comment = await prisma.comment.findUnique({ where: { id: req.params.id as string } });
     if (!comment) throw new AppError(404, 'Comment not found');
@@ -188,7 +188,7 @@ router.delete('/comments/:id', authenticate, async (req: AuthRequest, res: Respo
  *     security:
  *       - bearerAuth: []
  */
-router.get('/users/:userId/notifications', authenticate, async (req: AuthRequest, res: Response, next: NextFunction) => {
+router.get('/:userId/notifications', authenticate, async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     if ((req.params.userId as string) !== req.userId) throw new AppError(403, 'Forbidden');
     const notifications = await prisma.notification.findMany({
@@ -211,7 +211,7 @@ router.get('/users/:userId/notifications', authenticate, async (req: AuthRequest
  *     security:
  *       - bearerAuth: []
  */
-router.patch('/users/:userId/notifications/:nid', authenticate, async (req: AuthRequest, res: Response, next: NextFunction) => {
+router.patch('/:userId/notifications/:nid', authenticate, async (req: AuthRequest, res: Response, next: NextFunction) => {
   try {
     if ((req.params.userId as string) !== req.userId) throw new AppError(403, 'Forbidden');
     const notification = await prisma.notification.update({
