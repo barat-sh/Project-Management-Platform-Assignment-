@@ -9,7 +9,7 @@ import { prisma } from '../lib/prisma';
 const router = Router();
 
 const createProjectSchema = z.object({
-  key: z.string().min(2).max(10).toUpperCase().regex(/^[A-Z]+$/, 'Key must be letters only'),
+  key: z.string().min(2).max(10).transform(v => v.toUpperCase()).pipe(z.string().regex(/^[A-Z][A-Z0-9]*$/, 'Key must start with a letter and contain only letters/numbers')),
   name: z.string().min(1).max(100),
   description: z.string().optional(),
 });
